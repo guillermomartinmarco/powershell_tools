@@ -1,38 +1,89 @@
-# Directorio de Utilidades de Powershell
+# Utilidades de PowerShell
 
-## Arranque automático
+Colección de funciones personales para la consola de PowerShell. Se cargan solas al abrir la consola y cada una tiene un alias corto.
 
-Las utilidades se cargan solas al abrir **Windows PowerShell 5.1** porque el perfil del usuario hace dot-source de `init.ps1`:
+## Utilidades
 
-- Archivo de perfil: `C:\Users\<usuario>\Documents\WindowsPowerShell\Microsoft.PowerShell_profile.ps1`
-- Línea que lo activa:
+| Función | Alias | Qué hace | Estado |
+| --- | --- | --- | --- |
+| [Mostrar-Arbol](#mostrar-arbol) | `ma`, `arbol` | Muestra el árbol de directorios con íconos por tipo de archivo. | Estable |
+| [Convert-DocToDocx](#convert-doctodocx) | `doc2docx` | Convierte los `.doc` de la carpeta actual a `.docx`. | Estable |
+| [Digital-File-Signatures](#digital-file-signatures) | `dfs` | Detecta archivos modificados, renombrados o eliminados mediante huellas SHA-256. | En desarrollo |
 
-  ```powershell
-  # Cargar entorno personalizado de PowerShell
-  . "C:\u\powershell\init.ps1"
-  ```
+## Instalación
 
-Esa línea la escribe el propio `init.ps1`: al ejecutarlo crea `$PROFILE` si no existe y se inyecta en él si todavía no está. Para ver la ruta del perfil de la consola actual: `$PROFILE`.
+Ejecutar una vez, desde la consola donde se quieran usar las utilidades:
 
-> **PowerShell 7 (`pwsh`)** usa otro perfil (`Documents\PowerShell\Microsoft.PowerShell_profile.ps1`) que hoy no existe, así que ahí no se cargan. Para activarlas, ejecutar una vez desde `pwsh`: `. C:\U\powershell\init.ps1`
+```powershell
+. C:\U\powershell\init.ps1
+```
 
-### Flujo de carga
+`init.ps1` crea el perfil (`$PROFILE`) si no existe y agrega esta línea, para que las utilidades se carguen en cada consola nueva:
 
-1. `init.ps1` → se asegura de estar en `$PROFILE` y llama a `load.ps1`.
-2. `load.ps1` → hace dot-source de **todos** los `lib\*.ps1`, registra las funciones detectadas y crea los alias de `$DiccionarioAlias`.
-3. `unload.ps1` → elimina de la sesión las funciones y alias cargados.
+```powershell
+# Cargar entorno personalizado de PowerShell
+. "C:\U\powershell\init.ps1"
+```
 
-### Agregar una utilidad nueva
+| Consola | Perfil |
+| --- | --- |
+| Windows PowerShell 5.1 | `Documents\WindowsPowerShell\Microsoft.PowerShell_profile.ps1` |
+| PowerShell 7 (`pwsh`) | `Documents\PowerShell\Microsoft.PowerShell_profile.ps1` |
 
-- Crear `lib\<Nombre>.ps1` con el código **dentro de una `function`**. Cualquier código suelto se ejecuta al abrir la consola (y un `exit` la cerraría).
-- Opcional: agregar su alias en `$DiccionarioAlias` de `load.ps1`.
-- Recargar en la sesión actual: `. C:\U\powershell\load.ps1` (o abrir una consola nueva).
+Cada consola usa su propio perfil: hay que ejecutar `init.ps1` una vez en cada una. Para ver el perfil de la consola actual: `$PROFILE`.
+
+## Cómo funciona
+
+| Archivo | Función |
+| --- | --- |
+| `init.ps1` | Se asegura de estar en `$PROFILE` y llama a `load.ps1`. |
+| `load.ps1` | Hace dot-source de **todos** los `lib\*.ps1`, registra las funciones detectadas y crea los alias de `$DiccionarioAlias`. |
+| `unload.ps1` | Elimina de la sesión las funciones y los alias cargados. |
+
+Recargar en la sesión actual después de un cambio:
+
+```powershell
+. C:\U\powershell\load.ps1
+```
+
+## Estructura del repositorio
+
+```text
+powershell/
+├── init.ps1      # Arranque e inyección en $PROFILE
+├── load.ps1      # Carga de funciones y alias
+├── unload.ps1    # Descarga de funciones y alias
+├── lib/          # Una utilidad por archivo: lib/<Nombre>.ps1
+└── spec/         # Especificación y manual de cada utilidad: spec/<Nombre>.md
+```
+
+## Agregar una utilidad nueva
+
+1. Escribir la especificación en `spec\<Nombre>.md`: qué hace, parámetros, reglas y ejemplos.
+2. Crear `lib\<Nombre>.ps1` con todo el código **dentro de una `function <Nombre>`**. El código suelto se ejecuta al abrir la consola, y un `exit` la cerraría.
+3. Opcional: agregar un alias en `$DiccionarioAlias` de `load.ps1`.
+4. Agregar la utilidad a la tabla [Utilidades](#utilidades) y una sección breve en este README.
+5. Recargar: `. C:\U\powershell\load.ps1`.
 
 ## Mostrar-Arbol
 
 Alias: `ma`, `arbol`
 
-Muestra el árbol de directorios con íconos por tipo de archivo
+Muestra el árbol de directorios con íconos por tipo de archivo.
+
+| Parámetro | Descripción |
+| --- | --- |
+| `-Ruta` | Carpeta base. Por defecto, la actual. |
+| `-Filtro` | Muestra solo los archivos que coinciden (ej. `*.py`). |
+| `-Excluir`, `-e` | Carpetas o archivos a omitir (ej. `-e .venv, dist`). |
+| `-Gitignore`, `-g` | Aplica las reglas del `.gitignore` de la ruta. |
+| `-Help`, `-h` | Muestra la ayuda. |
+
+```powershell
+ma -e .venv, .vscode
+ma *.pdf
+ma -g
+```
 
 ## Convert-DocToDocx
 
@@ -40,10 +91,32 @@ Alias: `doc2docx`
 
 Convierte todos los `.doc` de la carpeta actual a `.docx`. Usa `wordconv.exe` de Office si está instalado y, si no, Word por COM (cierra las instancias abiertas de Word).
 
-- `-Overwrite` sobrescribe los `.docx` existentes.
-- `-DeleteSource` borra los `.doc` convertidos correctamente.
+| Parámetro | Descripción |
+| --- | --- |
+| `-Overwrite` | Sobrescribe los `.docx` existentes. |
+| `-DeleteSource` | Borra los `.doc` convertidos correctamente. |
 
 ```powershell
 cd C:\ruta\con\docs
 doc2docx -Overwrite
 ```
+
+## Digital-File-Signatures
+
+Alias: `dfs` · Estado: **en desarrollo**
+
+Calcula la huella SHA-256 de cada archivo de la carpeta actual y la guarda en el archivo oculto `.digital_file_signatures.json`. En cada ejecución detecta y registra, con fecha y hora, los archivos agregados, modificados, renombrados, eliminados y restaurados. La huella original nunca se sobrescribe.
+
+| Parámetro | Descripción |
+| --- | --- |
+| *(ninguno)* | Escanea, registra los eventos y guarda el `.json`. |
+| `-Status` | Muestra el estado actual sin modificar el `.json`. |
+| `-Help`, `-h` | Muestra la ayuda. |
+
+```powershell
+cd C:\ruta\a\controlar
+dfs           # crea la línea base o registra los cambios
+dfs -Status   # reporte sin guardar nada
+```
+
+Especificación completa, formato del `.json` y limitaciones: [spec/Digital-File-Signatures.md](spec/Digital-File-Signatures.md).
