@@ -1,10 +1,11 @@
-﻿# Pester 3.4 tests for Digital-File-Signatures (spec/Digital-File-Signatures.md, S1-S13).
+﻿# Pester 3.4 tests for Digital-File-Signatures (spec/Digital-File-Signatures.md, S1-S28).
 # Run: Invoke-Pester .\tests\Digital-File-Signatures.Tests.ps1
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $RepoRoot 'lib\Digital-File-Signatures.ps1')
 
 $JsonName = '.digital_file_signatures.json'
+$HasImportExcel = [bool](Get-Module -ListAvailable -Name ImportExcel)
 
 function New-TestFolder {
     $path = Join-Path $TestDrive ([guid]::NewGuid().ToString())
@@ -12,19 +13,31 @@ function New-TestFolder {
     $path
 }
 
-function Read-Db {
+function Read-JsonFile([string]$Path) {
     $params = @{}
     if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) { $params.DateKind = 'String' }
-    [IO.File]::ReadAllText((Join-Path (Get-Location).ProviderPath $JsonName)) | ConvertFrom-Json @params
+    [IO.File]::ReadAllText($Path) | ConvertFrom-Json @params
+}
+
+function Read-Db([string]$Folder = '.') {
+    Read-JsonFile (Join-Path (Resolve-Path -LiteralPath $Folder).ProviderPath $JsonName)
 }
 
 function Get-Sha256([string]$Name) {
     (Get-FileHash -LiteralPath (Join-Path (Get-Location).ProviderPath $Name) -Algorithm SHA256).Hash
 }
 
+function Get-JsonHash([string]$Folder = '.') {
+    (Get-FileHash -LiteralPath (Join-Path (Resolve-Path -LiteralPath $Folder).ProviderPath $JsonName) -Algorithm SHA256).Hash
+}
+
 function Invoke-Dfs {
-    param([switch]$Status)
-    Digital-File-Signatures -Status:$Status 6>$null
+    Digital-File-Signatures @args 6>$null
+}
+
+function Get-ScreenText {
+    # Captures Write-Host output (information stream 6) as one string.
+    (Digital-File-Signatures @args 6>&1 | Out-String)
 }
 
 function Get-Entry($Db, [string]$Name) {
@@ -209,5 +222,276 @@ Describe 'Digital-File-Signatures' {
         Invoke-Dfs
         $raw = [IO.File]::ReadAllText((Join-Path (Get-Location).ProviderPath $JsonName))
         [regex]::Match($raw, '"createdAt":\s*"([^"]+)"').Groups[1].Value | Should BeExactly $created
+    }
+}
+
+Describe 'Digital-File-Signatures: recursive modes' {
+
+    BeforeEach {
+        Push-Location (New-TestFolder)
+        Set-Content -Path 'a.txt' -Value 'alpha'
+        New-Item -ItemType Directory -Path 'sub1\deep', 'sub2' | Out-Null
+        Set-Content -Path 'sub1\c.txt' -Value 'charlie'
+        Set-Content -Path 'sub1\deep\d.txt' -Value 'delta'
+        Set-Content -Path 'sub2\e.txt' -Value 'echo'
+    }
+
+    AfterEach {
+        Pop-Location
+    }
+
+    It 'S1: without -Recurse only the current folder is tracked' {
+        Invoke-Dfs
+        @((Read-Db).files).Count | Should Be 1
+    }
+
+    It 'S14: -Recurse tracks the whole tree with relative paths in one root JSON' {
+        Invoke-Dfs -Recurse
+        $db = Read-Db
+        $db.recurse | Should Be $true
+        $names = @($db.files | ForEach-Object { $_.name } | Sort-Object)
+        $names | Should Be @('a.txt', 'sub1\c.txt', 'sub1\deep\d.txt', 'sub2\e.txt')
+        Test-Path -LiteralPath "sub1\$JsonName" | Should Be $false
+    }
+
+    It 'S14: -Recurse includes hidden folders' {
+        New-Item -ItemType Directory -Path 'hid' | Out-Null
+        Set-Content -Path 'hid\h.txt' -Value 'hotel'
+        (Get-Item 'hid').Attributes = 'Hidden, Directory'
+        Invoke-Dfs -Recurse
+        @((Read-Db).files | Where-Object { $_.name -eq 'hid\h.txt' }).Count | Should Be 1
+    }
+
+    It 'S2: nested JSON files are excluded in recursive mode' {
+        Push-Location 'sub2'; Invoke-Dfs; Pop-Location
+        Invoke-Dfs -Recurse
+        @((Read-Db).files | Where-Object { $_.name -like "*$JsonName" }).Count | Should Be 0
+    }
+
+    It 'S15: a recursive JSON keeps recursing without -Recurse' {
+        Invoke-Dfs -Recurse
+        Set-Content -Path 'sub2\f.txt' -Value 'foxtrot'
+        Invoke-Dfs
+        $db = Read-Db
+        @($db.files | Where-Object { $_.name -eq 'sub2\f.txt' }).Count | Should Be 1
+        (Get-Events $db 'missing').Count | Should Be 0
+    }
+
+    It 'S16: -Recurse upgrades an existing flat JSON' {
+        Invoke-Dfs
+        Invoke-Dfs -Recurse
+        $db = Read-Db
+        $db.recurse | Should Be $true
+        @($db.files).Count | Should Be 4
+        (Get-Events $db 'added').Count | Should Be 4
+    }
+
+    It 'S17: a file moved to another folder logs moved and keeps its baseline' {
+        Invoke-Dfs -Recurse
+        $baseline = Get-Sha256 'sub1\c.txt'
+        Move-Item 'sub1\c.txt' 'sub2\c.txt'
+        Invoke-Dfs
+        $db = Read-Db
+        $entry = Get-Entry $db 'sub2\c.txt'
+        $entry.hash | Should Be $baseline
+        $moved = Get-Events $db 'moved'
+        $moved.Count | Should Be 1
+        $moved[0].previousName | Should Be 'sub1\c.txt'
+        (Get-Events $db 'renamed').Count | Should Be 0
+        (Get-Events $db 'missing').Count | Should Be 0
+    }
+
+    It 'S9: a rename inside a subfolder still logs renamed in recursive mode' {
+        Invoke-Dfs -Recurse
+        Rename-Item 'sub1\c.txt' 'c2.txt'
+        Invoke-Dfs
+        $db = Read-Db
+        (Get-Events $db 'renamed').Count | Should Be 1
+        (Get-Events $db 'moved').Count | Should Be 0
+    }
+
+    It 'S18: -PerFolder keeps one flat JSON in every folder' {
+        Invoke-Dfs -Recurse -PerFolder
+        foreach ($f in '.', 'sub1', 'sub1\deep', 'sub2') {
+            $db = Read-Db $f
+            $db.recurse | Should Be $false
+            @($db.files).Count | Should Be 1
+        }
+    }
+
+    It 'S18: -PerFolder resumes existing JSON files' {
+        Push-Location 'sub2'; Invoke-Dfs; Pop-Location
+        $created = (Read-Db 'sub2').createdAt
+        Set-Content -Path 'sub2\e.txt' -Value 'tampered'
+        Invoke-Dfs -Recurse -PerFolder
+        $db = Read-Db 'sub2'
+        $db.createdAt | Should Be $created
+        (Get-Events $db 'modified').Count | Should Be 1
+    }
+
+    It 'S19: -PerFolder refuses a tree with a recursive JSON and writes nothing' {
+        Push-Location 'sub1'; Invoke-Dfs -Recurse; Pop-Location
+        $before = Get-JsonHash 'sub1'
+        $err = $null
+        Digital-File-Signatures -Recurse -PerFolder -ErrorVariable err -ErrorAction SilentlyContinue 6>$null
+        @($err).Count | Should BeGreaterThan 0
+        Get-JsonHash 'sub1' | Should Be $before
+        Test-Path -LiteralPath $JsonName | Should Be $false
+        Test-Path -LiteralPath "sub2\$JsonName" | Should Be $false
+    }
+
+    It 'S20: junctions are not followed' {
+        New-Item -ItemType Junction -Path 'loop' -Target (Get-Location).ProviderPath | Out-Null
+        try {
+            Invoke-Dfs -Recurse
+            @((Read-Db).files | Where-Object { $_.name -like 'loop\*' }).Count | Should Be 0
+        } finally {
+            (Get-Item -LiteralPath 'loop' -Force).Delete()
+        }
+    }
+}
+
+Describe 'Digital-File-Signatures: reports' {
+
+    BeforeEach {
+        Push-Location (New-TestFolder)
+        Set-Content -Path 'a.txt' -Value 'alpha'
+        Set-Content -Path 'b.pdf' -Value 'bravo'
+        New-Item -ItemType Directory -Path 'sub' | Out-Null
+        Set-Content -Path 'sub\c.pdf' -Value 'charlie'
+        Invoke-Dfs -Recurse
+        Set-Content -Path 'a.txt' -Value 'tampered'
+        $script:Out = Join-Path $TestDrive ([guid]::NewGuid().ToString())
+        New-Item -ItemType Directory -Path $script:Out | Out-Null
+    }
+
+    AfterEach {
+        Pop-Location
+    }
+
+    It 'S13/S21: -Detail and -Export never write the JSON' {
+        $before = Get-JsonHash
+        Invoke-Dfs -Detail History
+        Invoke-Dfs -Detail Hashes -Export (Join-Path $script:Out 'r.json')
+        Get-JsonHash | Should Be $before
+    }
+
+    It 'S21/S22: Summary shows totals only' {
+        $text = Get-ScreenText -Detail Summary
+        $text | Should Match '3'
+        $text | Should Not Match 'b\.pdf'
+    }
+
+    It 'S21/S22: -Status equals Files: names but no hashes' {
+        $text = Get-ScreenText -Status
+        $text | Should Match 'b\.pdf'
+        $text | Should Not Match (Get-Sha256 'b.pdf')
+    }
+
+    It 'S21/S22: Hashes shows full hashes but no history' {
+        $text = Get-ScreenText -Detail Hashes
+        $text | Should Match (Get-Sha256 'b.pdf')
+        $text | Should Not Match 'added'
+    }
+
+    It 'S21/S22: History shows past and pending events' {
+        $text = Get-ScreenText -Detail History
+        $text | Should Match 'added'
+        $text | Should Match 'modified'
+    }
+
+    It 'S21: exported JSON content grows with the level' {
+        $p = Join-Path $script:Out 'r.json'
+        Invoke-Dfs -Detail Summary -Export $p
+        $r = Read-JsonFile $p
+        $r.summary.files | Should Be 3
+        $r.summary.modified | Should Be 1
+        $r.summary.pending | Should Be 1
+        $r.PSObject.Properties['files'] | Should BeNullOrEmpty
+
+        Invoke-Dfs -Detail Files -Export $p
+        $r = Read-JsonFile $p
+        @($r.files).Count | Should Be 3
+        @($r.files)[0].PSObject.Properties['hash'] | Should BeNullOrEmpty
+
+        Invoke-Dfs -Detail Hashes -Export $p
+        $r = Read-JsonFile $p
+        (@($r.files) | Where-Object { $_.name -eq 'b.pdf' }).hash | Should Be (Get-Sha256 'b.pdf')
+        $r.PSObject.Properties['history'] | Should BeNullOrEmpty
+
+        Invoke-Dfs -Detail History -Export $p
+        $r = Read-JsonFile $p
+        @($r.history).Count | Should Be 4
+        @(@($r.history) | Where-Object { $_.pending }).Count | Should Be 1
+    }
+
+    It 'S23: -Name filters files and events by relative path' {
+        $p = Join-Path $script:Out 'r.json'
+        Invoke-Dfs -Detail History -Name 'sub\*' -Export $p
+        $r = Read-JsonFile $p
+        @($r.files | ForEach-Object { $_.name }) | Should Be @('sub\c.pdf')
+        @($r.history | ForEach-Object { $_.name }) | Should Be @('sub\c.pdf')
+    }
+
+    It 'S24: -Since filters events by detection date' {
+        $p = Join-Path $script:Out 'r.json'
+        Invoke-Dfs -Detail History -Since (Get-Date).AddDays(1) -Export $p
+        $r = Read-JsonFile $p
+        @($r.history | Where-Object { $_ }).Count | Should Be 0
+    }
+
+    It 'S25: -PerFolder report joins every folder and flags folders without baseline' {
+        Remove-Item -LiteralPath $JsonName -Force
+        Push-Location 'sub'; Invoke-Dfs; Pop-Location
+        New-Item -ItemType Directory -Path 'empty' | Out-Null
+        $p = Join-Path $script:Out 'r.json'
+        Invoke-Dfs -Recurse -PerFolder -Detail Files -Export $p
+        $r = Read-JsonFile $p
+        @($r.files | ForEach-Object { $_.name }) | Should Be @('sub\c.pdf')
+        $r.summary.foldersWithoutBaseline | Should Be 2
+        Test-Path -LiteralPath $JsonName | Should Be $false
+    }
+
+    It 'S26: -Export replaces an existing file' {
+        $p = Join-Path $script:Out 'r.json'
+        Set-Content -Path $p -Value 'old content'
+        Invoke-Dfs -Detail Summary -Export $p
+        Get-Content -LiteralPath $p -Raw | Should Not Match 'old content'
+    }
+
+    It 'S26: an unsupported extension is an error and writes nothing' {
+        $p = Join-Path $script:Out 'r.txt'
+        $err = $null
+        Digital-File-Signatures -Export $p -ErrorVariable err -ErrorAction SilentlyContinue 6>$null
+        @($err).Count | Should BeGreaterThan 0
+        Test-Path -LiteralPath $p | Should Be $false
+    }
+
+    It 'S27: CSV uses the Windows list separator and a UTF-8 BOM' {
+        $p = Join-Path $script:Out 'r.csv'
+        Invoke-Dfs -Detail Hashes -Export $p
+        $bytes = [IO.File]::ReadAllBytes($p)
+        ($bytes[0..2] -join ',') | Should Be '239,187,191'
+        $sep = (Get-Culture).TextInfo.ListSeparator
+        $header = ([IO.File]::ReadAllLines($p))[0]
+        $header | Should Match ([regex]::Escape("`"name`"$sep"))
+        @(Import-Csv -LiteralPath $p -Delimiter $sep).Count | Should Be 3
+    }
+
+    It 'S28: .xlsx without ImportExcel is an error and writes nothing' -Skip:$HasImportExcel {
+        $p = Join-Path $script:Out 'r.xlsx'
+        $err = $null
+        Digital-File-Signatures -Detail History -Export $p -ErrorVariable err -ErrorAction SilentlyContinue 6>$null
+        @($err).Count | Should BeGreaterThan 0
+        $err[0].Exception.Message | Should Match 'Install-Module ImportExcel'
+        Test-Path -LiteralPath $p | Should Be $false
+    }
+
+    It 'S28: .xlsx with ImportExcel has one sheet per cumulative block' -Skip:(-not $HasImportExcel) {
+        $p = Join-Path $script:Out 'r.xlsx'
+        Invoke-Dfs -Detail History -Export $p
+        $sheets = @(Get-ExcelSheetInfo -Path $p | ForEach-Object { $_.Name })
+        $sheets | Should Be @('Summary', 'Files', 'History')
+        @(Import-Excel -Path $p -WorksheetName Files).Count | Should Be 3
     }
 }

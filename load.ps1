@@ -23,7 +23,8 @@ if (Test-Path $DirectorioLib) {
     foreach ($Archivo in $Archivos) {
         $Lineas = Get-Content $Archivo.FullName
         foreach ($Linea in $Lineas) {
-            if ($Linea -match '(?i)^\s*function\s+([a-zA-Z0-9_-]+)') {
+            # Solo funciones de nivel superior: las anidadas son privadas de su función.
+            if ($Linea -match '(?i)^function\s+([a-zA-Z0-9_-]+)') {
                 $FuncionesDetectadas += $matches[1]
             }
         }

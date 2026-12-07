@@ -116,18 +116,31 @@ doc2docx -Overwrite
 
 Alias: `dfs`
 
-Calcula la huella SHA-256 de cada archivo de la carpeta actual y la guarda en el archivo oculto `.digital_file_signatures.json`. En cada ejecución detecta y registra, con fecha y hora, los archivos agregados, modificados, renombrados, eliminados y restaurados. La huella original nunca se sobrescribe.
+Calcula la huella SHA-256 de cada archivo de la carpeta actual, o de todo el árbol, y la guarda en el archivo oculto `.digital_file_signatures.json`. En cada ejecución detecta y registra, con fecha y hora, los archivos agregados, modificados, renombrados, movidos, eliminados y restaurados. La huella original nunca se sobrescribe. Genera reportes en pantalla y los exporta a CSV, JSON o Excel.
 
 | Parámetro | Descripción |
 | --- | --- |
 | *(ninguno)* | Escanea, registra los eventos y guarda el `.json`. |
-| `-Status` | Muestra el estado actual sin modificar el `.json`. |
+| `-Recurse` | Todo el árbol con un único `.json` en la raíz (el modo queda guardado). |
+| `-PerFolder` | Con `-Recurse`: un `.json` en cada carpeta. |
+| `-Status` | Reporte de archivos y cambios pendientes, sin modificar el `.json`. |
+| `-Detail <nivel>` | Reporte `Summary`, `Files`, `Hashes` o `History`, sin modificar el `.json`. |
+| `-Name`, `-Since` | Filtran el reporte por nombre o ruta y por fecha de los eventos. |
+| `-Export <archivo>` | Exporta el reporte a `.csv`, `.json` o `.xlsx`. |
 | `-Help`, `-h` | Muestra la ayuda. |
 
 ```powershell
 cd C:\ruta\a\controlar
-dfs           # crea la línea base o registra los cambios
-dfs -Status   # reporte sin guardar nada
+dfs -Recurse                                     # crea la línea base de todo el árbol
+dfs                                              # registra los cambios (recuerda el modo)
+dfs -Status                                      # reporte sin guardar nada
+dfs -Detail History -Export C:\reportes\h.xlsx   # historial a Excel
+```
+
+Exportar a `.xlsx` requiere el módulo `ImportExcel`, que se instala sin permisos de administrador:
+
+```powershell
+Install-Module ImportExcel -Scope CurrentUser
 ```
 
 Especificación completa, formato del `.json` y limitaciones: [spec/Digital-File-Signatures.md](spec/Digital-File-Signatures.md).
