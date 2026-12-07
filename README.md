@@ -116,7 +116,7 @@ doc2docx -Overwrite
 
 Alias: `dfs`
 
-Calcula la huella SHA-256 de cada archivo de la carpeta actual, o de todo el árbol, y la guarda en el archivo oculto `.digital_file_signatures.json`. En cada ejecución detecta y registra, con fecha y hora, los archivos agregados, modificados, renombrados, movidos, eliminados y restaurados. La huella original nunca se sobrescribe. Genera reportes en pantalla y los exporta a CSV, JSON o Excel.
+Calcula la huella SHA-256 de cada archivo de la carpeta actual, o de todo el árbol, y la guarda en el archivo oculto `.digital_file_signatures.json`. En cada ejecución detecta y registra, con fecha y hora, los archivos agregados, modificados, renombrados, movidos, eliminados y restaurados. La huella original nunca se sobrescribe. Detecta duplicados y genera reportes en pantalla y los exporta a CSV, JSON o Excel.
 
 | Parámetro | Descripción |
 | --- | --- |
@@ -126,6 +126,7 @@ Calcula la huella SHA-256 de cada archivo de la carpeta actual, o de todo el ár
 | `-Status` | Reporte de archivos y cambios pendientes, sin modificar el `.json`. |
 | `-Detail <nivel>` | Reporte `Summary`, `Files`, `Hashes` o `History`, sin modificar el `.json`. |
 | `-Name`, `-Since` | Filtran el reporte por nombre o ruta y por fecha de los eventos. |
+| `-Duplicates` | Agrega los grupos de archivos con el mismo contenido y el espacio recuperable. |
 | `-Export <archivo>` | Exporta el reporte a `.csv`, `.json` o `.xlsx`. |
 | `-Help`, `-h` | Muestra la ayuda. |
 
@@ -135,6 +136,7 @@ dfs -Recurse                                     # crea la línea base de todo e
 dfs                                              # registra los cambios (recuerda el modo)
 dfs -Status                                      # reporte sin guardar nada
 dfs -Detail History -Export C:\reportes\h.xlsx   # historial a Excel
+dfs -Duplicates                                  # archivos con el mismo contenido
 ```
 
 Exportar a `.xlsx` requiere el módulo `ImportExcel`, que se instala sin permisos de administrador. Cada consola tiene su propia carpeta de módulos, así que hay que ejecutarlo una vez en Windows PowerShell 5.1 y otra en `pwsh`:

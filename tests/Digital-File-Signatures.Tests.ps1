@@ -487,11 +487,109 @@ Describe 'Digital-File-Signatures: reports' {
         Test-Path -LiteralPath $p | Should Be $false
     }
 
+    It 'S28/S32: .xlsx with -Duplicates adds the Duplicates sheet' -Skip:(-not $HasImportExcel) {
+        Set-Content -Path 'copy.pdf' -Value 'bravo'
+        $p = Join-Path $script:Out 'd.xlsx'
+        Invoke-Dfs -Detail Files -Duplicates -Export $p
+        $sheets = @(Get-ExcelSheetInfo -Path $p | ForEach-Object { $_.Name })
+        $sheets | Should Be @('Summary', 'Files', 'Duplicates')
+        @(Import-Excel -Path $p -WorksheetName Duplicates).Count | Should Be 2
+    }
+
     It 'S28: .xlsx with ImportExcel has one sheet per cumulative block' -Skip:(-not $HasImportExcel) {
         $p = Join-Path $script:Out 'r.xlsx'
         Invoke-Dfs -Detail History -Export $p
         $sheets = @(Get-ExcelSheetInfo -Path $p | ForEach-Object { $_.Name })
         $sheets | Should Be @('Summary', 'Files', 'History')
         @(Import-Excel -Path $p -WorksheetName Files).Count | Should Be 3
+    }
+}
+
+Describe 'Digital-File-Signatures: duplicates' {
+
+    BeforeEach {
+        Push-Location (New-TestFolder)
+        New-Item -ItemType Directory -Path 'sub' | Out-Null
+        Set-Content -Path 'a.txt' -Value 'alpha'
+        Set-Content -Path 'b.pdf' -Value 'bravo'
+        Set-Content -Path 'sub\b-copy.pdf' -Value 'bravo'
+        Set-Content -Path 'sub\b-copy2.pdf' -Value 'bravo'
+        Set-Content -Path 'c.txt' -Value 'charlie'
+        Set-Content -Path 'sub\c.txt' -Value 'charlie'
+        Set-Content -Path 'd.txt' -Value 'delta'
+        Invoke-Dfs -Recurse
+        $script:Out = Join-Path $TestDrive ([guid]::NewGuid().ToString())
+        New-Item -ItemType Directory -Path $script:Out | Out-Null
+        $script:P = Join-Path $script:Out 'r.json'
+    }
+
+    AfterEach {
+        Pop-Location
+    }
+
+    It 'S30: the summary counts groups, files and recoverable bytes' {
+        Invoke-Dfs -Detail Summary -Export $script:P
+        $s = (Read-JsonFile $script:P).summary
+        $s.duplicateGroups | Should Be 2
+        $s.duplicateFiles | Should Be 5
+        # 'bravo' + CRLF = 7 bytes (2 extra copies), 'charlie' + CRLF = 9 bytes (1 extra copy)
+        $s.duplicateBytes | Should Be 23
+    }
+
+    It 'S29: missing files are not duplicates' {
+        Remove-Item 'sub\c.txt'
+        Invoke-Dfs -Detail Summary -Export $script:P
+        (Read-JsonFile $script:P).summary.duplicateGroups | Should Be 1
+    }
+
+    It 'S29: duplicates use the current hash, not the baseline' {
+        Set-Content -Path 'd.txt' -Value 'alpha'
+        Invoke-Dfs -Detail Summary -Export $script:P
+        (Read-JsonFile $script:P).summary.duplicateGroups | Should Be 3
+    }
+
+    It 'S29: -PerFolder finds duplicates across folders' {
+        Remove-Item -LiteralPath $JsonName -Force
+        Invoke-Dfs -Recurse -PerFolder
+        Invoke-Dfs -Recurse -PerFolder -Detail Summary -Export $script:P
+        (Read-JsonFile $script:P).summary.duplicateGroups | Should Be 2
+    }
+
+    It 'S31: -Duplicates lists each group on screen; other reports do not' {
+        $text = Get-ScreenText -Detail Summary -Duplicates
+        $text | Should Match 'Archivos duplicados'
+        $text | Should Match ([regex]::Escape('sub\b-copy2.pdf'))
+        Get-ScreenText -Detail Summary | Should Not Match 'Archivos duplicados'
+    }
+
+    It 'S31/S32: exported groups are sorted by recoverable space' {
+        Invoke-Dfs -Duplicates -Export $script:P
+        $rows = @((Read-JsonFile $script:P).duplicates)
+        $rows.Count | Should Be 5
+        $first = @($rows | Where-Object { $_.group -eq 1 } | ForEach-Object { $_.name } | Sort-Object)
+        $first | Should Be @('b.pdf', 'sub\b-copy.pdf', 'sub\b-copy2.pdf')
+        $rows[0].hash | Should Be (Get-Sha256 'b.pdf')
+        $rows[0].size | Should Be 7
+    }
+
+    It 'S32: CSV with -Duplicates exports the duplicates table' {
+        $csv = Join-Path $script:Out 'd.csv'
+        Invoke-Dfs -Detail Hashes -Duplicates -Export $csv
+        $sep = (Get-Culture).TextInfo.ListSeparator
+        ([IO.File]::ReadAllLines($csv))[0] | Should Match ('^"group"' + [regex]::Escape($sep))
+        @(Import-Csv -LiteralPath $csv -Delimiter $sep).Count | Should Be 5
+    }
+
+    It 'S13/S32: -Duplicates never writes the JSON' {
+        $before = Get-JsonHash
+        Invoke-Dfs -Duplicates
+        Get-JsonHash | Should Be $before
+    }
+
+    It 'S33: -Name filters before grouping' {
+        Invoke-Dfs -Duplicates -Name '*.pdf' -Export $script:P
+        $r = Read-JsonFile $script:P
+        $r.summary.duplicateGroups | Should Be 1
+        @($r.duplicates).Count | Should Be 3
     }
 }

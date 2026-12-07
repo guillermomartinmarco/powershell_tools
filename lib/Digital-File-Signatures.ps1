@@ -29,6 +29,9 @@
     .PARAMETER Since
         Filtra los eventos del reporte desde esa fecha.
 
+    .PARAMETER Duplicates
+        Agrega al reporte los grupos de archivos con la misma huella actual.
+
     .PARAMETER Export
         Exporta el reporte a .csv, .json o .xlsx (este ultimo requiere ImportExcel).
 
@@ -51,6 +54,8 @@
 
         [datetime]$Since,
 
+        [switch]$Duplicates,
+
         [string]$Export,
 
         [Alias('h')]
@@ -72,7 +77,7 @@
         Write-Host "Detecta archivos modificados, renombrados, movidos o eliminados.`n"
         Write-Host "SINTAXIS:" -ForegroundColor Yellow
         Write-Host "  Digital-File-Signatures [-Recurse [-PerFolder]]"
-        Write-Host "  Digital-File-Signatures [-Status | -Detail <nivel>] [-Name <patrón>] [-Since <fecha>] [-Export <archivo>]`n"
+        Write-Host "  Digital-File-Signatures [-Status | -Detail <nivel>] [-Name <patrón>] [-Since <fecha>] [-Duplicates] [-Export <archivo>]`n"
         Write-Host "PARÁMETROS:" -ForegroundColor Yellow
         Write-Host "  (ninguno)        Escanea, registra los eventos y guarda $NombreJson."
         Write-Host "  -Recurse         Recorre todo el árbol con un único .json en la raíz (el modo queda guardado)."
@@ -81,6 +86,7 @@
         Write-Host "  -Detail <nivel>  Summary, Files, Hashes o History. No modifica el .json."
         Write-Host "  -Name <patrón>   Filtra el reporte por nombre o ruta relativa (ej: '*.pdf', 'Fixture\*')."
         Write-Host "  -Since <fecha>   Filtra los eventos desde esa fecha (ej: 2026-12-01)."
+        Write-Host "  -Duplicates      Agrega los grupos de archivos con el mismo contenido."
         Write-Host "  -Export <archivo> Exporta el reporte a .csv, .json o .xlsx (requiere ImportExcel)."
         Write-Host "  -Help, -h        Muestra esta pantalla de ayuda.`n"
         Write-Host "EJEMPLOS:" -ForegroundColor Yellow
@@ -328,15 +334,52 @@
             Sort-Object Fecha, Orden |
             ForEach-Object { $_.Fila })
 
+        # Duplicados (S29, S31, S33): misma huella actual, sin contar los missing, después de -Name.
+        $grupos = @($filasArchivos |
+            Where-Object { $_.status -ne 'missing' } |
+            Group-Object currentHash |
+            Where-Object { $_.Count -ge 2 } |
+            ForEach-Object {
+                $tamano = [long]@($_.Group)[0].size
+                [pscustomobject]@{
+                    Hash        = $_.Name
+                    Size        = $tamano
+                    Recuperable = $tamano * ($_.Count - 1)
+                    Nombres     = @($_.Group | ForEach-Object { $_.name } | Sort-Object)
+                }
+            } |
+            Sort-Object @{ Expression = 'Recuperable'; Descending = $true }, Hash)
+        $filasDuplicados = [System.Collections.Generic.List[object]]::new()
+        $numero = 0
+        foreach ($g in $grupos) {
+            $numero++
+            foreach ($n in $g.Nombres) {
+                $filasDuplicados.Add([pscustomobject][ordered]@{ group = $numero; hash = $g.Hash; name = $n; size = $g.Size })
+            }
+        }
+
         $resumen = [pscustomobject][ordered]@{
             files                  = $filasArchivos.Count
             present                = @($filasArchivos | Where-Object { $_.status -eq 'present' }).Count
             modified               = @($filasArchivos | Where-Object { $_.status -eq 'modified' }).Count
             missing                = @($filasArchivos | Where-Object { $_.status -eq 'missing' }).Count
             pending                = @($filasHistorial | Where-Object { $_.pending }).Count
+            duplicateGroups        = $grupos.Count
+            duplicateFiles         = $filasDuplicados.Count
+            duplicateBytes         = [long](($grupos | Measure-Object -Property Recuperable -Sum).Sum)
             foldersWithoutBaseline = $SinLineaBase
         }
-        [pscustomobject]@{ Summary = $resumen; Files = $filasArchivos; History = $filasHistorial }
+        [pscustomobject]@{
+            Summary = $resumen; Files = $filasArchivos; History = $filasHistorial
+            DuplicateGroups = $grupos; Duplicates = $filasDuplicados.ToArray()
+        }
+    }
+
+    function Format-DfsBytes([long]$Bytes) {
+        if ($Bytes -ge 1GB) { '{0:N1} GB' -f ($Bytes / 1GB) }
+        elseif ($Bytes -ge 1MB) { '{0:N1} MB' -f ($Bytes / 1MB) }
+        elseif ($Bytes -ge 1KB) { '{0:N1} KB' -f ($Bytes / 1KB) }
+        else { "$Bytes bytes" }
     }
 
     function Write-DfsEventLine($Fila, [string]$Sangria, [switch]$ConFecha) {
@@ -347,11 +390,14 @@
     }
 
     # Presentación en pantalla (S21, S22).
-    function Show-DfsReport($Reporte, [string]$Nivel) {
+    function Show-DfsReport($Reporte, [string]$Nivel, [bool]$ConDuplicados) {
         $n = $Niveles[$Nivel]
         $s = $Reporte.Summary
         Write-Host ("Archivos: {0} · present: {1} · modified: {2} · missing: {3} · cambios pendientes: {4}" -f
             $s.files, $s.present, $s.modified, $s.missing, $s.pending)
+        $colorDup = if ($s.duplicateGroups -gt 0) { 'Yellow' } else { 'Gray' }
+        Write-Host ("Duplicados: {0} grupo(s) · {1} archivo(s) · {2} recuperables" -f
+            $s.duplicateGroups, $s.duplicateFiles, (Format-DfsBytes $s.duplicateBytes)) -ForegroundColor $colorDup
         if ($s.foldersWithoutBaseline -gt 0) {
             Write-Host "Carpetas sin línea base: $($s.foldersWithoutBaseline)" -ForegroundColor Yellow
         }
@@ -386,10 +432,26 @@
             Write-Host "Historial:" -ForegroundColor Yellow
             foreach ($h in $Reporte.History) { Write-DfsEventLine $h '  ' -ConFecha }
         }
+
+        if ($ConDuplicados) {
+            Write-Host ""
+            if (@($Reporte.DuplicateGroups).Count -eq 0) {
+                Write-Host "Archivos duplicados: ninguno." -ForegroundColor Green
+            } else {
+                Write-Host "Archivos duplicados:" -ForegroundColor Yellow
+                $numero = 0
+                foreach ($g in $Reporte.DuplicateGroups) {
+                    $numero++
+                    Write-Host ("  [{0}] {1}  ({2} c/u, {3} recuperables)" -f
+                        $numero, $g.Hash, (Format-DfsBytes $g.Size), (Format-DfsBytes $g.Recuperable)) -ForegroundColor Yellow
+                    foreach ($nombre in $g.Nombres) { Write-Host "      $nombre" }
+                }
+            }
+        }
     }
 
-    # Exportación a archivo (S26, S27, S28).
-    function Export-DfsReport($Reporte, [string]$Nivel, [string]$Ruta, [string]$Ext) {
+    # Exportación a archivo (S26, S27, S28, S32).
+    function Export-DfsReport($Reporte, [string]$Nivel, [string]$Ruta, [string]$Ext, [bool]$ConDuplicados) {
         $n = $Niveles[$Nivel]
         $filas = if ($n -eq 1) { @($Reporte.Files | Select-Object name, status) } else { @($Reporte.Files) }
         if (Test-Path -LiteralPath $Ruta) { Remove-Item -LiteralPath $Ruta -Force }
@@ -399,11 +461,14 @@
                 $o = [ordered]@{ summary = $Reporte.Summary }
                 if ($n -ge 1) { $o.files = $filas }
                 if ($n -ge 3) { $o.history = @($Reporte.History) }
+                if ($ConDuplicados) { $o.duplicates = @($Reporte.Duplicates) }
                 $json = ConvertTo-Json -InputObject ([pscustomobject]$o) -Depth 5
                 [IO.File]::WriteAllText($Ruta, $json, (New-Object System.Text.UTF8Encoding $false))
             }
             '.csv' {
-                $tabla = switch ($n) { 0 { @($Reporte.Summary) } 3 { @($Reporte.History) } default { $filas } }
+                $tabla = if ($ConDuplicados) { @($Reporte.Duplicates) } else {
+                    switch ($n) { 0 { @($Reporte.Summary) } 3 { @($Reporte.History) } default { $filas } }
+                }
                 # 'UTF8' en 5.1 ya incluye BOM; en 7 hay que pedirlo. -NoTypeInformation es obsoleto en 7.
                 $paramsCsv = @{ LiteralPath = $Ruta; Delimiter = (Get-Culture).TextInfo.ListSeparator }
                 if ($PSVersionTable.PSVersion.Major -ge 6) {
@@ -423,6 +488,9 @@
                 if ($n -ge 3 -and @($Reporte.History).Count -gt 0) {
                     @($Reporte.History) | Export-Excel -Path $Ruta -WorksheetName 'History' -AutoSize
                 }
+                if ($ConDuplicados -and @($Reporte.Duplicates).Count -gt 0) {
+                    @($Reporte.Duplicates) | Export-Excel -Path $Ruta -WorksheetName 'Duplicates' -AutoSize
+                }
             }
         }
     }
@@ -434,7 +502,7 @@
     $Raiz = (Get-Location).ProviderPath
     $Ahora = Get-Date -Format o
     if ($PerFolder) { $Recurse = $true }
-    $ModoReporte = $Status -or $PSBoundParameters.ContainsKey('Detail') -or $PSBoundParameters.ContainsKey('Name') -or
+    $ModoReporte = $Status -or $Duplicates -or $PSBoundParameters.ContainsKey('Detail') -or $PSBoundParameters.ContainsKey('Name') -or
         $PSBoundParameters.ContainsKey('Since') -or $PSBoundParameters.ContainsKey('Export')
     $Nivel = if ($Detail) { $Detail } else { 'Files' }
     $Desde = if ($PSBoundParameters.ContainsKey('Since')) { [DateTimeOffset]$Since } else { $null }
@@ -515,10 +583,10 @@
     if ($ModoReporte) {
         $Reporte = New-DfsReport $Ambitos $Name $Desde $SinLineaBase
         if ($Export) {
-            Export-DfsReport $Reporte $Nivel $RutaExport $Ext
+            Export-DfsReport $Reporte $Nivel $RutaExport $Ext $Duplicates.IsPresent
             Write-Host "Reporte exportado (nivel $Nivel): $RutaExport" -ForegroundColor Green
         } else {
-            Show-DfsReport $Reporte $Nivel
+            Show-DfsReport $Reporte $Nivel $Duplicates.IsPresent
         }
         return
     }

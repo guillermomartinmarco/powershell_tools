@@ -2,7 +2,7 @@
 
 > Este documento es la especificación y el manual de uso. Tests: `tests/Digital-File-Signatures.Tests.ps1`.
 
-`Digital-File-Signatures` detecta si los archivos de una carpeta, y opcionalmente de todas sus subcarpetas, fueron modificados, renombrados, movidos o eliminados. Calcula la huella SHA-256 de cada archivo, guarda la primera huella como referencia en un archivo oculto `.digital_file_signatures.json` y, en cada ejecución, registra con fecha y hora todo cambio que encuentre. También genera reportes en pantalla y los exporta a CSV, JSON o Excel.
+`Digital-File-Signatures` detecta si los archivos de una carpeta, y opcionalmente de todas sus subcarpetas, fueron modificados, renombrados, movidos o eliminados. Calcula la huella SHA-256 de cada archivo, guarda la primera huella como referencia en un archivo oculto `.digital_file_signatures.json` y, en cada ejecución, registra con fecha y hora todo cambio que encuentre. También detecta archivos duplicados, genera reportes en pantalla y los exporta a CSV, JSON o Excel.
 
 | Dato | Valor |
 | --- | --- |
@@ -49,6 +49,13 @@
    dfs -Detail History -Export C:\reportes\historial.xlsx
    ```
 
+6. Buscar archivos duplicados:
+
+   ```powershell
+   dfs -Duplicates
+   dfs -Duplicates -Export C:\reportes\duplicados.xlsx
+   ```
+
 ## Parámetros
 
 | Parámetro | Alias | Descripción |
@@ -60,10 +67,11 @@
 | `-Detail <nivel>` | | Reporte en pantalla del nivel indicado: `Summary`, `Files`, `Hashes` o `History`. No escribe el `.json`. |
 | `-Name <patrón>` | | Filtra el reporte por nombre o patrón (`*.pdf`). En modo recursivo compara la ruta relativa (`Fixture\*`). |
 | `-Since <fecha>` | | Filtra los eventos del reporte desde esa fecha (`2026-12-01`). |
+| `-Duplicates` | | Agrega al reporte los grupos de archivos con el mismo contenido. |
 | `-Export <archivo>` | | Exporta el reporte. El formato sale de la extensión: `.csv`, `.json` o `.xlsx`. |
 | `-Help` | `-h` | Muestra la ayuda. |
 
-`-Status`, `-Detail`, `-Name`, `-Since` y `-Export` activan el **modo reporte**: el `.json` nunca se modifica. Sin `-Detail`, el nivel es `Files`.
+`-Status`, `-Detail`, `-Name`, `-Since`, `-Duplicates` y `-Export` activan el **modo reporte**: el `.json` nunca se modifica. Sin `-Detail`, el nivel es `Files`.
 
 ## Comportamiento
 
@@ -110,11 +118,21 @@
 | S27 | El `.csv` usa el separador de lista de Windows (`;` en configuración regional de español o portugués) y UTF-8 con BOM, para que Excel lo abra bien con doble clic. |
 | S28 | El `.xlsx` requiere el módulo `ImportExcel` (`Install-Module ImportExcel -Scope CurrentUser`, sin permisos de administrador, una vez en 5.1 y otra en 7). Si no está instalado, da error con el comando para instalarlo y no escribe nada. |
 
+### Duplicados
+
+| ID | Regla |
+| --- | --- |
+| S29 | Dos o más archivos son **duplicados** si tienen la misma huella actual (`currentHash`). Los archivos `missing` no cuentan. Con `-PerFolder` se comparan los archivos de todas las carpetas. |
+| S30 | El resumen de todos los niveles incluye los duplicados: cantidad de grupos, cantidad de archivos y espacio recuperable (el tamaño de las copias sobrantes). |
+| S31 | `-Duplicates` agrega al reporte un bloque con cada grupo: su huella, el tamaño de un archivo y la lista de archivos idénticos. Los grupos se ordenan por espacio recuperable, de mayor a menor. |
+| S32 | Con `-Duplicates`, la exportación incluye los grupos: una fila por archivo con `group`, `hash`, `name` y `size`. El `.xlsx` agrega la hoja `Duplicates`, el `.json` el bloque `duplicates` y el `.csv` exporta esa tabla en lugar de la del nivel. |
+| S33 | `-Name` se aplica antes de agrupar: `dfs -Duplicates -Name '*.pdf'` busca duplicados solo entre los PDF. |
+
 ## Niveles de reporte
 
 | Nivel | Pantalla | Exportación |
 | --- | --- | --- |
-| `Summary` | Totales por estado y cantidad de cambios pendientes. | Una fila con los totales. |
+| `Summary` | Totales por estado, cambios pendientes y duplicados. | Una fila con los totales. |
 | `Files` | Lo anterior, más una línea por archivo con su estado. | Una fila por archivo: `name`, `status`. |
 | `Hashes` | Lo anterior, más huella original, huella actual si difiere, tamaño y fecha de la línea base. | Una fila por archivo con todas esas columnas. |
 | `History` | Lo anterior, más todos los eventos con su fecha de detección, incluidos los pendientes. | Una fila por evento: `at`, `event`, `name`, `previousName`, `hash`, `pending`. |
@@ -123,9 +141,9 @@ Contenido de cada formato de exportación:
 
 | Formato | Contenido |
 | --- | --- |
-| `.csv` | La tabla principal del nivel (la columna *Exportación* de arriba). |
-| `.json` | Un objeto con `summary` y, según el nivel, `files` e `history`. |
-| `.xlsx` | Una hoja por bloque acumulado: `Summary`, `Files` e `History`, según el nivel. |
+| `.csv` | La tabla principal del nivel (la columna *Exportación* de arriba). Con `-Duplicates`, la tabla de duplicados. |
+| `.json` | Un objeto con `summary` y, según el nivel, `files` e `history`. Con `-Duplicates`, también `duplicates`. |
+| `.xlsx` | Una hoja por bloque acumulado: `Summary`, `Files` e `History`, según el nivel. Con `-Duplicates`, también `Duplicates`. |
 
 ## Eventos
 
@@ -263,5 +281,9 @@ Reportes detallados y exportación:
 > Que el reporte original vaya a la pantalla coloreado. En todo caso, para exportar a CSV, EXCEL, etc, mejor lo hagamos con otra opción de salida del reporte directamente desde el script, sin usar `|`.
 >
 > Agregame el excel nativo .xlsx con Módulo ImportExcel.
+
+Duplicados:
+
+> Sería util detectar duplicados. Sí, lo agreguemos. Porque en estas pruebas son ejemplos con pocos archivos, pero en muchos archivos sirve más.
 
 Decisiones: el modo recursivo queda guardado en el `.json`; los niveles de reporte son `Summary`, `Files`, `Hashes` e `History`; el formato de exportación sale de la extensión del archivo.
