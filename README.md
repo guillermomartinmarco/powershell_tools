@@ -94,6 +94,8 @@ ma *.pdf
 ma -g
 ```
 
+Especificación completa, íconos y limitaciones: [spec/Mostrar-Arbol.md](spec/Mostrar-Arbol.md).
+
 ## Convert-DocToDocx
 
 Alias: `doc2docx`
