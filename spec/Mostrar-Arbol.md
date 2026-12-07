@@ -1,6 +1,6 @@
 # Mostrar-Arbol
 
-> Este documento es la especificación y el manual de uso. Describe el comportamiento actual de `lib/Mostrar-Arbol.ps1`.
+> Este documento es la especificación y el manual de uso. Describe el comportamiento actual de `lib/Mostrar-Arbol.ps1`. Tests: `tests/Mostrar-Arbol.Tests.ps1`.
 
 `Mostrar-Arbol` muestra la estructura de una carpeta en forma de árbol, con un ícono por tipo de archivo. Recorre todas las subcarpetas, puede filtrar por nombre de archivo y omitir carpetas o archivos por nombre.
 
@@ -62,8 +62,8 @@
 | --- | --- | --- | --- | --- |
 | `-Ruta` | | 0 | `.` | Carpeta base del árbol. |
 | `-Filtro` | | 1 | `*` | Patrón de nombre de archivo (ej. `*.py`, `*3D*`). |
-| `-Excluir` | `-e` | | *(vacío)* | Nombres exactos de carpetas o archivos a omitir. Acepta una lista y entrada por canalización. |
-| `-Gitignore` | `-g` | | | Agrega a las exclusiones las líneas del `.gitignore` de `-Ruta` (ver [Limitaciones](#limitaciones)). |
+| `-Excluir` | `-e` | | *(vacío)* | Nombres o patrones (`*`, `?`) de carpetas o archivos a omitir. Acepta una lista y entrada por canalización. |
+| `-Gitignore` | `-g` | | | Agrega a las exclusiones los nombres y patrones del `.gitignore` de `-Ruta` (ver [Limitaciones](#limitaciones)). |
 | `-Help` | `-h` | | | Muestra la ayuda. |
 | `-Prefijo` | | | `""` | Uso interno de la recursión: sangría de cada nivel. No se usa a mano. |
 
@@ -78,8 +78,8 @@
 | S5 | Si `-Ruta` contiene `*` o `?`, se toma como filtro y la ruta pasa a ser la carpeta actual. Así `ma *.py` equivale a `ma . *.py`. |
 | S6 | Con un filtro distinto de `*`, solo se muestran los archivos que coinciden (`-like`, sin distinguir mayúsculas). |
 | S7 | Con un filtro distinto de `*`, una carpeta solo se muestra si contiene, en cualquier nivel, al menos un archivo que coincide. |
-| S8 | `-Excluir` omite todo elemento, carpeta o archivo, cuyo nombre sea **exactamente** uno de los indicados, en cualquier nivel. Una carpeta excluida no se recorre. |
-| S9 | `-Gitignore` lee el `.gitignore` de `-Ruta` (solo ese, no los de subcarpetas). Ignora líneas vacías y comentarios (`#`), quita la `/` final y agrega cada línea a las exclusiones de S8. |
+| S8 | `-Excluir` omite, en cualquier nivel, toda carpeta o archivo cuyo nombre coincida con alguna regla. Una regla sin `*` ni `?` se compara exacta (los corchetes son literales: `a[1].txt`). Una regla con `*` o `?` es un patrón (`*.log`). Una carpeta excluida no se recorre. |
+| S9 | `-Gitignore` lee el `.gitignore` de `-Ruta` (solo ese, no los de subcarpetas). Ignora líneas vacías y comentarios (`#`), quita la `/` final y la `/` inicial (`/dist/` → `dist`) y agrega cada línea a las reglas de S8. |
 | S10 | El ícono depende de la extensión, sin distinguir mayúsculas (ver [Íconos](#íconos)). Las carpetas usan 📁 y las extensiones desconocidas, 📄. |
 | S11 | Si `-Ruta` no existe, no muestra nada y no da error. |
 | S12 | `-Help` muestra la ayuda y no recorre nada. |
@@ -119,16 +119,16 @@ Para agregar una extensión, editar el catálogo `$Iconos` en `lib/Mostrar-Arbol
 | `ma *3D*` | Solo archivos con "3D" en el nombre y sus carpetas. |
 | `ma . *.pdf -e respaldo` | PDFs de la carpeta actual, sin entrar en `respaldo`. |
 | `'.venv', 'dist' \| ma` | Exclusiones por canalización. |
+| `ma -e '*.log', '*.tmp'` | Omite archivos por patrón. |
 | `ma -g` | Aplica el `.gitignore` de la carpeta actual (con las limitaciones de abajo). |
 | `ma > arbol.txt` | Guarda el árbol en un archivo de texto. |
 
 ## Limitaciones
 
-Comprobadas sobre el código actual:
+`-Gitignore` cubre los casos comunes (nombres, `carpeta/`, `/carpeta`, `*.ext`), pero no implementa toda la sintaxis de git:
 
-- **`-Gitignore` no entiende comodines.** Cada línea se compara con el nombre exacto: `*.log` no excluye `debug.log`.
-- **`-Gitignore` no quita la `/` inicial.** La regex `'^\+/'` busca `+/` en lugar de `/`, así que `/dist/` queda como `/dist` y no excluye la carpeta `dist`. Sí funcionan `dist` y `dist/`.
-- **`-Gitignore` no soporta negaciones (`!`) ni rutas** como `src/build`.
+- **La `/` inicial no ancla a la raíz.** En git, `/dist` excluye solo la carpeta `dist` de la raíz; acá excluye toda carpeta `dist` del árbol.
+- **No soporta negaciones (`!`), `**` ni rutas** como `src/build`.
 - **`-Excluir` compara solo nombres**, no rutas: `-e build` omite todas las carpetas `build` del árbol.
 - Con filtro (S7), una carpeta puede aparecer vacía si sus únicos archivos coincidentes están dentro de una subcarpeta excluida.
 - En carpetas grandes con filtro, el chequeo de S7 vuelve a recorrer cada subcarpeta y puede ser lento.

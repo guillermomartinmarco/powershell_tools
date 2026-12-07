@@ -31,8 +31,8 @@
         Write-Host "PARÁMETROS:" -ForegroundColor Yellow
         Write-Host "  -Ruta        Carpeta base para iniciar el árbol. Por defecto es '.' (directorio actual)."
         Write-Host "  -Filtro      Muestra solo archivos que coincidan (ej: '*.py')."
-        Write-Host "  -Excluir, -e Lista de carpetas o archivos exactos a omitir (ej: -e '.venv','dist')."
-        Write-Host "  -Gitignore, -g Busca un archivo .gitignore en la ruta y procesa sus reglas de exclusión."
+        Write-Host "  -Excluir, -e Nombres o patrones (* ?) de carpetas o archivos a omitir (ej: -e '.venv','*.log')."
+        Write-Host "  -Gitignore, -g Excluye los nombres y patrones del .gitignore de la ruta (ej: 'dist/', '/build', '*.log')."
         Write-Host "  -Help, -h    Muestra esta pantalla de ayuda.`n"
         Write-Host "EJEMPLOS:" -ForegroundColor Yellow
         Write-Host "  Mostrar-Arbol -e .venv, .vscode" -ForegroundColor Gray
@@ -51,13 +51,24 @@
         if (Test-Path $RutaGitignore) {
             $LineasGit = Get-Content $RutaGitignore | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') }
             foreach ($linea in $LineasGit) {
-                $Limpia = $linea -replace '/$', ''      
-                $Limpia = $Limpia -replace '^\+/', ''   
+                $Limpia = $linea -replace '/$', ''   # 'dist/'  -> 'dist'
+                $Limpia = $Limpia -replace '^/', ''  # '/dist'  -> 'dist'
                 if ($Limpia) { $ReglasExcluir.Add($Limpia) }
             }
         }
     }
     $ListaFinalExcluir = $ReglasExcluir | Select-Object -Unique
+
+    # Exact name match always; wildcard match only for patterns with * or ?
+    # (invalid in Windows file names, so exact names keep their old meaning).
+    $EsExcluido = {
+        param([string]$Nombre)
+        foreach ($Regla in $ListaFinalExcluir) {
+            if ($Nombre -eq $Regla) { return $true }
+            if ($Regla -match '[\*\?]' -and $Nombre -like $Regla) { return $true }
+        }
+        return $false
+    }
 
     # ---------------------------------------------------------
     # CATÁLOGO DE EMOJIS
@@ -94,7 +105,7 @@
     
     # Aplicamos el filtro de exclusión real antes de procesar nada
     if ($ListaFinalExcluir.Count -gt 0) {
-        $TodosLosElementos = $TodosLosElementos | Where-Object { $_.Name -notIn $ListaFinalExcluir }
+        $TodosLosElementos = $TodosLosElementos | Where-Object { -not (& $EsExcluido $_.Name) }
     }
 
     $Elementos = @()
@@ -108,7 +119,7 @@
                 # Para la verificación interna del filtro también limpiamos las carpetas excluidas
                 $SubElementos = Get-ChildItem -Path $e.FullName -Recurse -File -Force -ErrorAction SilentlyContinue
                 if ($ListaFinalExcluir.Count -gt 0) {
-                    $SubElementos = $SubElementos | Where-Object { $_.Name -notIn $ListaFinalExcluir }
+                    $SubElementos = $SubElementos | Where-Object { -not (& $EsExcluido $_.Name) }
                 }
                 
                 $TieneArchivos = $SubElementos | Where-Object { $_.Name -like $Filtro } | Select-Object -First 1

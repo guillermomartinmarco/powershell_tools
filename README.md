@@ -84,8 +84,8 @@ Muestra el árbol de directorios con íconos por tipo de archivo.
 | --- | --- |
 | `-Ruta` | Carpeta base. Por defecto, la actual. |
 | `-Filtro` | Muestra solo los archivos que coinciden (ej. `*.py`). |
-| `-Excluir`, `-e` | Carpetas o archivos a omitir (ej. `-e .venv, dist`). |
-| `-Gitignore`, `-g` | Aplica las reglas del `.gitignore` de la ruta. |
+| `-Excluir`, `-e` | Nombres o patrones de carpetas o archivos a omitir (ej. `-e .venv, '*.log'`). |
+| `-Gitignore`, `-g` | Excluye los nombres y patrones del `.gitignore` de la ruta. |
 | `-Help`, `-h` | Muestra la ayuda. |
 
 ```powershell
