@@ -7,6 +7,7 @@ $DiccionarioAlias = @{
     'ma'    = 'Mostrar-Arbol'
     'arbol' = 'Mostrar-Arbol'
     'doc2docx' = 'Convert-DocToDocx'
+    'dfs'   = 'Digital-File-Signatures'
     # 'lt'  = 'Limpiar-Temporales' (Ejemplo futuro)
 }
 

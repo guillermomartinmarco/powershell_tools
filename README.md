@@ -8,7 +8,7 @@ Colección de funciones personales para la consola de PowerShell. Se cargan sola
 | --- | --- | --- | --- |
 | [Mostrar-Arbol](#mostrar-arbol) | `ma`, `arbol` | Muestra el árbol de directorios con íconos por tipo de archivo. | Estable |
 | [Convert-DocToDocx](#convert-doctodocx) | `doc2docx` | Convierte los `.doc` de la carpeta actual a `.docx`. | Estable |
-| [Digital-File-Signatures](#digital-file-signatures) | `dfs` | Detecta archivos modificados, renombrados o eliminados mediante huellas SHA-256. | En desarrollo |
+| [Digital-File-Signatures](#digital-file-signatures) | `dfs` | Detecta archivos modificados, renombrados o eliminados mediante huellas SHA-256. | Estable |
 
 ## Instalación
 
@@ -54,7 +54,16 @@ powershell/
 ├── load.ps1      # Carga de funciones y alias
 ├── unload.ps1    # Descarga de funciones y alias
 ├── lib/          # Una utilidad por archivo: lib/<Nombre>.ps1
-└── spec/         # Especificación y manual de cada utilidad: spec/<Nombre>.md
+├── spec/         # Especificación y manual de cada utilidad: spec/<Nombre>.md
+└── tests/        # Tests de Pester: tests/<Nombre>.Tests.ps1
+```
+
+## Tests
+
+Los tests usan Pester 3.4 (viene con Windows) y corren en 5.1 y en 7:
+
+```powershell
+Invoke-Pester .\tests
 ```
 
 ## Agregar una utilidad nueva
@@ -103,7 +112,7 @@ doc2docx -Overwrite
 
 ## Digital-File-Signatures
 
-Alias: `dfs` · Estado: **en desarrollo**
+Alias: `dfs`
 
 Calcula la huella SHA-256 de cada archivo de la carpeta actual y la guarda en el archivo oculto `.digital_file_signatures.json`. En cada ejecución detecta y registra, con fecha y hora, los archivos agregados, modificados, renombrados, eliminados y restaurados. La huella original nunca se sobrescribe.
 

@@ -1,6 +1,6 @@
 # Digital-File-Signatures
 
-> Estado: **en desarrollo**. Este documento es la especificación y el manual de uso.
+> Este documento es la especificación y el manual de uso. Tests: `tests/Digital-File-Signatures.Tests.ps1`.
 
 `Digital-File-Signatures` detecta si los archivos de una carpeta fueron modificados, renombrados o eliminados. Calcula la huella SHA-256 de cada archivo, guarda la primera huella como referencia en un archivo oculto `.digital_file_signatures.json` y, en cada ejecución, registra con fecha y hora todo cambio que encuentre.
 
