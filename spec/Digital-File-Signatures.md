@@ -108,7 +108,7 @@
 | S25 | Con `-Recurse -PerFolder`, el reporte une los `.json` de todas las carpetas y muestra las rutas relativas a la carpeta actual. Las carpetas sin `.json` se informan como "sin línea base". |
 | S26 | `-Export` escribe el reporte en un archivo. Si el archivo ya existe, lo reemplaza. Una extensión que no sea `.csv`, `.json` o `.xlsx` da error. |
 | S27 | El `.csv` usa el separador de lista de Windows (`;` en configuración regional de español o portugués) y UTF-8 con BOM, para que Excel lo abra bien con doble clic. |
-| S28 | El `.xlsx` requiere el módulo `ImportExcel`. Si no está instalado, da error con el comando para instalarlo y no escribe nada. |
+| S28 | El `.xlsx` requiere el módulo `ImportExcel` (`Install-Module ImportExcel -Scope CurrentUser`, sin permisos de administrador, una vez en 5.1 y otra en 7). Si no está instalado, da error con el comando para instalarlo y no escribe nada. |
 
 ## Niveles de reporte
 

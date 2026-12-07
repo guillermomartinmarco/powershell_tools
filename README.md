@@ -137,7 +137,7 @@ dfs -Status                                      # reporte sin guardar nada
 dfs -Detail History -Export C:\reportes\h.xlsx   # historial a Excel
 ```
 
-Exportar a `.xlsx` requiere el módulo `ImportExcel`, que se instala sin permisos de administrador:
+Exportar a `.xlsx` requiere el módulo `ImportExcel`, que se instala sin permisos de administrador. Cada consola tiene su propia carpeta de módulos, así que hay que ejecutarlo una vez en Windows PowerShell 5.1 y otra en `pwsh`:
 
 ```powershell
 Install-Module ImportExcel -Scope CurrentUser
